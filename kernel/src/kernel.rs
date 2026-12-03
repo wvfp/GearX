@@ -65,6 +65,7 @@ impl Kernel {
         let mut world = World::new();
         world.insert_resource(crate::ecs::Time::default());
         world.insert_resource(crate::ecs::FrameStats::default());
+        world.insert_resource(crate::ecs::ModeChangeRequest::default());
 
         Self {
             world,
@@ -179,6 +180,19 @@ impl Kernel {
 
             // Flush async events (send → dispatch) before ECS schedule runs.
             self.event_bus.flush();
+
+            // Check for deferred mode change requests from UI modules.
+            if let Some(req) = self.world.get_resource::<crate::ecs::ModeChangeRequest>() {
+                if let Some(new_mode) = req.mode {
+                    if new_mode != self.mode {
+                        self.set_mode(new_mode);
+                    }
+                }
+            }
+            // Clear the request so it doesn't trigger again next frame.
+            if let Some(mut req) = self.world.get_resource_mut::<crate::ecs::ModeChangeRequest>() {
+                req.mode = None;
+            }
 
             // Skip ECS schedule in Pause mode.
             if !paused {

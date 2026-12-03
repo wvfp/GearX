@@ -7,6 +7,8 @@ description = "GearX UI debug overlay module — egui integration"
 [dependencies]
 gearx_kernel = { path = "../../kernel" }
 gearx_render = { path = "../render" }
+gearx_editor = { path = "../editor" }
+bevy_ecs = { version = "0.15", default-features = false }
 egui = "0.31"
 linkme = ">=0.3.32"
 anyhow = "1"

@@ -18,6 +18,7 @@ pub struct UiModule {
     modifiers: egui::Modifiers,
     scale_factor: f32,
     screen_size: [f32; 2],
+    editor_state: panels::EditorState,
 }
 
 impl UiModule {
@@ -32,6 +33,7 @@ impl UiModule {
             modifiers: egui::Modifiers::default(),
             scale_factor: 1.0,
             screen_size,
+            editor_state: panels::EditorState::default(),
         }
     }
 
@@ -137,8 +139,23 @@ impl Module for UiModule {
         let mode = kernel.mode();
         let profiler_report = kernel.profiler().report();
 
+        let world = kernel.world();
         let full_output = self.egui_ctx.run(raw_input, |ctx| {
-            panels::debug_panels(ctx, fps, frame_count, mode, &profiler_report);
+            if let Some(new_mode) = panels::debug_panels(
+                ctx,
+                world,
+                fps,
+                frame_count,
+                mode,
+                &profiler_report,
+                &mut self.editor_state,
+            ) {
+                // Defer mode change by writing to an ECS Resource.
+                // Kernel::run() checks this each frame and applies the change.
+                if let Some(mut req) = world.get_resource_mut::<gearx_kernel::ecs::ModeChangeRequest>() {
+                    req.mode = Some(new_mode);
+                }
+            }
         });
 
         let clipped = self.egui_ctx.tessellate(full_output.shapes, full_output.pixels_per_point);
@@ -146,6 +163,7 @@ impl Module for UiModule {
         // Write tessellated data to EguiRenderData for the RenderModule to consume.
         if let Some(mut data) = kernel.world().get_resource_mut::<EguiRenderData>() {
             data.primitives = clipped;
+            data.textures_delta = full_output.textures_delta;
             data.screen_descriptor.size_in_pixels = [self.screen_size[0] as u32, self.screen_size[1] as u32];
             data.screen_descriptor.pixels_per_point = self.scale_factor;
         }
@@ -158,5 +176,15 @@ impl Module for UiModule {
 
 #[distributed_slice(gearx_kernel::module::MODULES)]
 pub static REGISTER_UI: fn() -> Box<dyn Module> = || -> Box<dyn Module> {
-    panic!("UiModule requires RenderContext — register manually");
+    // UiModule requires RenderContext which is only available after
+    // RenderModule::new(window) — register manually in the binary.
+    Box::new(UiModuleStub)
 };
+
+struct UiModuleStub;
+impl Module for UiModuleStub {
+    fn name(&self) -> &'static str { "ui" }
+    fn init(&mut self, _kernel: &mut Kernel) -> Result<()> { Ok(()) }
+    fn update(&mut self, _kernel: &mut Kernel, _dt: f32) -> Result<()> { Ok(()) }
+    fn shutdown(&mut self, _kernel: &mut Kernel) -> Result<()> { Ok(()) }
+}

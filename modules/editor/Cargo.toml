@@ -1,0 +1,17 @@
+[package]
+name = "gearx_editor"
+version = "0.1.0"
+edition = "2021"
+description = "GearX editor module — Hierarchy, Inspector, SceneView panels"
+
+[dependencies]
+gearx_kernel = { path = "../../kernel" }
+gearx_render = { path = "../render" }
+bevy_ecs = { version = "0.15", default-features = false }
+egui = "0.31"
+linkme = ">=0.3.32"
+anyhow = "1"
+tracing = "0.1"
+
+[dev-dependencies]
+# Tests will use kernel test helpers

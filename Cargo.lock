@@ -753,7 +753,9 @@ name = "gearx"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "bevy_ecs",
  "gearx_assets",
+ "gearx_editor",
  "gearx_input",
  "gearx_kernel",
  "gearx_render",
@@ -774,6 +776,19 @@ dependencies = [
  "linkme",
  "tracing",
  "wgpu",
+]
+
+[[package]]
+name = "gearx_editor"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bevy_ecs",
+ "egui",
+ "gearx_kernel",
+ "gearx_render",
+ "linkme",
+ "tracing",
 ]
 
 [[package]]
@@ -822,7 +837,9 @@ name = "gearx_ui"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "bevy_ecs",
  "egui",
+ "gearx_editor",
  "gearx_kernel",
  "gearx_render",
  "linkme",

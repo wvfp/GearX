@@ -31,3 +31,11 @@ pub struct FrameStats {
 }
 
 impl Resource for FrameStats {}
+
+/// Requested engine mode change — set by UI modules, consumed by Kernel.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ModeChangeRequest {
+    pub mode: Option<crate::event::EngineMode>,
+}
+
+impl Resource for ModeChangeRequest {}

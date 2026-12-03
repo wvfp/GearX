@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = [".", "kernel", "modules/render", "modules/input", "modules/assets", "modules/ui"]
+members = [".", "kernel", "modules/render", "modules/input", "modules/assets", "modules/ui", "modules/editor"]
 
 [package]
 name = "gearx"
@@ -13,6 +13,20 @@ gearx_render = { path = "modules/render" }
 gearx_input = { path = "modules/input" }
 gearx_assets = { path = "modules/assets" }
 gearx_ui = { path = "modules/ui" }
+gearx_editor = { path = "modules/editor" }
+anyhow = "1"
+pollster = "0.3"
+tracing = "0.1"
+tracing-subscriber = "0.3"
+
+[dev-dependencies]
+gearx_kernel = { path = "kernel" }
+bevy_ecs = { version = "0.15", default-features = false }
+gearx_input = { path = "modules/input" }
+gearx_render = { path = "modules/render" }
+gearx_assets = { path = "modules/assets" }
+gearx_ui = { path = "modules/ui" }
+gearx_editor = { path = "modules/editor" }
 anyhow = "1"
 pollster = "0.3"
 tracing = "0.1"

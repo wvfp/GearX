@@ -34,6 +34,7 @@ impl gearx_kernel::Resource for RenderContext {}
 /// Shared egui tessellation data written by UiModule, read by RenderModule.
 pub struct EguiRenderData {
     pub primitives: Vec<egui::ClippedPrimitive>,
+    pub textures_delta: egui::TexturesDelta,
     pub screen_descriptor: egui_wgpu::ScreenDescriptor,
 }
 
@@ -118,7 +119,7 @@ pub struct RenderModule {
 }
 
 impl RenderModule {
-    pub async fn new(window: &'static dyn Window) -> Result<Self> {
+    pub async fn new(window: &'static dyn Window) -> Result<(Self, RenderContext)> {
         let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
             backends: wgpu::Backends::PRIMARY,
             ..Default::default()
@@ -145,7 +146,7 @@ impl RenderModule {
         let default_texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("Default White Texture"), size: tex_size, mip_level_count: 1, sample_count: 1,
             dimension: wgpu::TextureDimension::D2, format: wgpu::TextureFormat::Rgba8UnormSrgb,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING, view_formats: &[],
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST, view_formats: &[],
         });
         queue.write_texture(
             wgpu::TexelCopyTextureInfo { texture: &default_texture, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
@@ -199,11 +200,15 @@ impl RenderModule {
 
         tracing::info!("RenderModule — pipeline created, mesh uploaded ({} verts, {} indices)", mesh.vertices.len(), mesh.indices.len());
 
-        Ok(Self {
+        let render_context = RenderContext {
+            device: Arc::clone(&device), queue: Arc::clone(&queue),
+            surface_format: surface_config.format, screen_size: Arc::clone(&screen_size_shared),
+        };
+        Ok((Self {
             device, queue, surface, surface_config, window_size: (width, height), screen_size_shared,
             render_pipeline, vertex_buffer, index_buffer, num_indices,
             texture_bind_group, transform_buffer, transform_bind_group, egui_renderer,
-        })
+        }, render_context))
     }
 
     fn create_shader_module(device: &wgpu::Device, label: &str, source: &str) -> wgpu::ShaderModule {
@@ -276,6 +281,7 @@ impl Module for RenderModule {
         });
         kernel.add_resource(EguiRenderData {
             primitives: Vec::new(),
+            textures_delta: egui::TexturesDelta::default(),
             screen_descriptor: egui_wgpu::ScreenDescriptor {
                 size_in_pixels: [self.window_size.0, self.window_size.1],
                 pixels_per_point: 1.0,
@@ -294,6 +300,11 @@ impl Module for RenderModule {
 
         // Update egui textures/buffers from EguiRenderData.
         if let Some(data) = kernel.world().get_resource::<EguiRenderData>() {
+            // Upload texture deltas (fonts, images, etc.).
+            for (id, image_delta) in &data.textures_delta.set {
+                self.egui_renderer.update_texture(&*self.device, &*self.queue, *id, image_delta);
+            }
+
             let clipped = &data.primitives;
             if !clipped.is_empty() {
                 let mut enc = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
@@ -316,6 +327,9 @@ impl Module for RenderModule {
                 depth_stencil_attachment: None, occlusion_query_set: None, timestamp_writes: None,
             });
 
+            let w = self.surface_config.width as f32;
+            let h = self.surface_config.height as f32;
+            pass.set_viewport(0.0, 0.0, w, h, 0.0, 1.0);
             pass.set_pipeline(&self.render_pipeline);
             pass.set_bind_group(0, &self.texture_bind_group, &[]);
             pass.set_bind_group(1, &self.transform_bind_group, &[]);
@@ -345,5 +359,98 @@ impl Module for RenderModule {
 
 #[distributed_slice(gearx_kernel::module::MODULES)]
 pub static REGISTER_RENDER: fn() -> Box<dyn Module> = || -> Box<dyn Module> {
-    panic!("RenderModule cannot be auto-constructed without a window; use `RenderModule::new(window)` and register it manually");
+    // RenderModule requires a window handle which is only available in the
+    // binary — register manually via `RenderModule::new(window)`.
+    Box::new(RenderModuleStub)
 };
+
+struct RenderModuleStub;
+impl Module for RenderModuleStub {
+    fn name(&self) -> &'static str { "render" }
+    fn init(&mut self, _kernel: &mut Kernel) -> Result<()> { Ok(()) }
+    fn update(&mut self, _kernel: &mut Kernel, _dt: f32) -> Result<()> { Ok(()) }
+    fn shutdown(&mut self, _kernel: &mut Kernel) -> Result<()> { Ok(()) }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Tests
+// ═══════════════════════════════════════════════════════════════════════════
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mesh::{Mesh, Vertex};
+
+    #[test]
+    fn render_offset_default_is_zero() {
+        let offset = RenderOffset::default();
+        assert_eq!(offset.x, 0.0);
+        assert_eq!(offset.y, 0.0);
+    }
+
+    #[test]
+    fn mesh_triangle_has_three_vertices() {
+        let m = Mesh::triangle();
+        assert_eq!(m.vertices.len(), 3);
+        assert_eq!(m.indices.len(), 3);
+        assert_eq!(m.indices, vec![0, 1, 2]);
+    }
+
+    #[test]
+    fn mesh_quad_has_four_vertices_six_indices() {
+        let m = Mesh::quad();
+        assert_eq!(m.vertices.len(), 4);
+        assert_eq!(m.indices.len(), 6);
+        // Two triangles: (0,1,2) and (0,2,3)
+        assert_eq!(m.indices, vec![0, 1, 2, 0, 2, 3]);
+    }
+
+    #[test]
+    fn mesh_cube_has_24_vertices_36_indices() {
+        let m = Mesh::cube();
+        assert_eq!(m.vertices.len(), 24);
+        assert_eq!(m.indices.len(), 36);
+    }
+
+    #[test]
+    fn vertex_size_is_36_bytes() {
+        assert_eq!(std::mem::size_of::<Vertex>(), 36);
+    }
+
+    #[test]
+    fn vertex_is_pod_and_zeroable() {
+        let v = Vertex { position: [1.0, 2.0, 3.0], uv: [0.5, 0.5], color: [1.0, 0.0, 0.0, 1.0] };
+        let zeros = unsafe { std::mem::zeroed::<Vertex>() };
+        assert_eq!(zeros.position, [0.0, 0.0, 0.0]);
+        assert_eq!(zeros.uv, [0.0, 0.0]);
+        assert_eq!(zeros.color, [0.0, 0.0, 0.0, 0.0]);
+
+        // bytemuck cast round-trip
+        let bytes = bytemuck::bytes_of(&v);
+        let back: &Vertex = bytemuck::from_bytes(bytes);
+        assert_eq!(back.position, v.position);
+        assert_eq!(back.uv, v.uv);
+        assert_eq!(back.color, v.color);
+    }
+
+    #[test]
+    fn egui_render_data_default() {
+        let data = EguiRenderData {
+            primitives: Vec::new(),
+            textures_delta: egui::TexturesDelta::default(),
+            screen_descriptor: egui_wgpu::ScreenDescriptor {
+                size_in_pixels: [800, 600],
+                pixels_per_point: 1.0,
+            },
+        };
+        assert!(data.primitives.is_empty());
+        assert_eq!(data.screen_descriptor.size_in_pixels, [800, 600]);
+        assert_eq!(data.screen_descriptor.pixels_per_point, 1.0);
+    }
+
+    #[test]
+    fn render_module_stub_is_module() {
+        let stub = RenderModuleStub;
+        assert_eq!(stub.name(), "render");
+    }
+}
