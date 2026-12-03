@@ -30,6 +30,9 @@ use crate::profiler::FrameProfiler;
 use crate::task::TaskSystem;
 use bevy_ecs::prelude::{IntoSystem, Resource, Schedule, World};
 
+/// Target frame duration (~60 FPS).
+const FRAME_BUDGET: std::time::Duration = std::time::Duration::from_nanos(16_666_667);
+
 /// The central engine kernel — owns all engine subsystems.
 pub struct Kernel {
     /// ECS world — stores all entities, components, and resources.
@@ -118,6 +121,8 @@ impl Kernel {
 
         // --- Main loop ---
         while self.running {
+            let frame_start = std::time::Instant::now();
+
             self.profiler.begin_frame();
 
             // Poll platform events (window close, resize, keyboard, mouse, etc.).
@@ -202,8 +207,11 @@ impl Kernel {
             self.event_bus.publish(&FrameEvent::End(dt));
             self.profiler.end_frame();
 
-            // Cap frame rate at ~60 FPS.
-            std::thread::sleep(std::time::Duration::from_millis(16));
+            // Cap the frame rate at ~60 FPS by sleeping only the remaining
+            // frame budget; work that already took a full frame skips the sleep.
+            if let Some(remaining) = FRAME_BUDGET.checked_sub(frame_start.elapsed()) {
+                std::thread::sleep(remaining);
+            }
         }
 
         self.shutdown();
