@@ -362,3 +362,8 @@ MigrationBackup/
 
 # Fody - auto-generated XML schema
 FodyWeavers.xsd
+
+# GearX — local build output and tooling artifacts
+/target/
+.codegraph/
+.trae/
